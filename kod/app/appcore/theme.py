@@ -4,6 +4,9 @@ from ._common import *  # noqa: F401,F403 — ortak içe aktarmalar
 from .xai_bridge import (  # noqa: F401
     XAI, XAI_OK
 )
+from .design import (  # noqa: F401
+    BASE_CSS, THEME
+)
 
 # ================================================================== ARAYÜZ
 # ---- ortak görsel ölçüleri: tüm sekmelerde yalnız bu dört boy kullanılır
@@ -20,12 +23,11 @@ LEGEND_MD = ("**Renkler** · <span style='color:#e02020'>■</span> model tahmin
              "<span style='color:#d020d0'>■</span> yeşil işaretçi pikselleri · "
              "olasılık haritası: mavi (düşük) → kırmızı (yüksek)")
 
-CSS = """
-.small-md p {font-size: 0.9em}
-.legend-md p {font-size: 0.88em; color: #4b5563; margin: 2px 0}
-.status-md p {font-size: 0.92em; color: #374151; margin: 0}
-#verdict {border-left: 4px solid #4C72B0; padding-left: 10px}
-footer {display:none !important}
+CSS = BASE_CSS + """
+.small-md p {font-size: 0.9em; color: var(--aic-muted)}
+.legend-md p {font-size: 0.88em; color: var(--aic-muted); margin: 2px 0}
+.status-md p {font-size: 0.92em; color: var(--aic-muted); margin: 0}
+#verdict {border-left: 4px solid var(--aic-primary); padding-left: 10px}
 #aic-tip {position:fixed; z-index:10000; max-width:340px; padding:8px 11px; border-radius:6px; font-size:13px; line-height:1.45; background:#1f2937; color:#f9fafb; box-shadow:0 4px 14px rgba(0,0,0,.25); pointer-events:none; opacity:0; transition:opacity .12s; left:-9999px; top:0}
 #aic-tip.show {opacity:1}
 #aic-tip b {color:#fde68a}

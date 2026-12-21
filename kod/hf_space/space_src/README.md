@@ -17,6 +17,14 @@ short_description: AI belge sahteciligi lokalizasyonu (U-Net, DLV3+, YOLO11)
 Topkapı Üniversitesi AIC515 Görüntü İşleme dönem projesi. Üretken yapay zekâ ile tek bir alanı değiştirilmiş fiş/form
 görüntülerinde sahteciliği **sınıflandırır** (ResNet-18) ve değiştirilen pikselleri **segmente eder** (U-Net).
 
+**Sayfalar:** `/` Laboratuvar (aşağıdaki deney sekmeleri) · `/analiz` **ürün sayfası** — bir belge görüntüsü yükleyin; üç model
+(YOLO11s kutu dedektörü, işaretçisiz eğitilmiş U-Net ve ResNet-18) val kümesinde kalibre edilmiş eşikleriyle oy verir; karar
+(SAHTE / GERÇEK / BELİRSİZ), işaretli bölgeler, model dökümü ve rapor dosyaları döner.
+
+**MCP:** `https://<space-host>/gradio_api/mcp/` (Streamable HTTP) — tek araç `analyze_document(image, profile, include_overlay)`;
+`image` herkese açık bir http(s) adresi ya da `data:image/...;base64` URI'dir, sonuç JSON metnidir. Space özel ise istemci
+`Authorization: Bearer <HF token>` başlığı göndermelidir.
+
 **Sekmeler:** `0 · Simülasyon` (veri setinden örnek seç → GT analizi → yeşil işaretçi taraması → girdi senaryosu ve bozulma →
 ResNet-18 + U-Net'ler → bbox ve piksel-değişim GT'siyle metrikler, görüntü-düzeyi karar, yakın plan, indirilebilir rapor) ·
 `1 · Toplu test` (N örnekte aynı hat; TPR/FPR/AUROC, boru hattının kayıtlı sonuçlarıyla yeniden-üretim farkı) ·

@@ -13,3 +13,4 @@ matplotlib
 Pillow
 shap==0.54.1
 ultralytics==8.4.208
+gradio[mcp]==6.31.0

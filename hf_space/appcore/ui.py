@@ -40,6 +40,9 @@ from .xai_bridge import (  # noqa: F401
 from .theme import (  # noqa: F401
     H_LG, H_MD, H_SM, H_XL, LEGEND_MD, TIP_JS
 )
+from .product import (  # noqa: F401
+    build_product_page, restrict_mcp_tools
+)
 
 # ================================================================== XAI · KATMAN FİLTRELERİ (sekme 8 › Katman Filtreleri)
 # SHAP'tan bağımsız ikinci XAI özelliği: app/xai_filters.py — ilk conv katmanlarının checkpoint'teki gerçek kernel'leri
@@ -81,6 +84,7 @@ def status_line() -> str:
 
 
 with gr.Blocks(title="AIC515 · AIForge-Doc Sahtecilik Lokalizasyonu") as demo:
+    gr.Navbar(main_page_name="Laboratuvar")  # sayfalar: Laboratuvar (deney sekmeleri, kök) · Analiz (ürün sayfası, /analiz)
     gr.Markdown("# AIC515 Görüntü İşleme · AIForge-Doc — Belge Sahteciliği Tespiti ve Lokalizasyonu")
     gr.Markdown(status_line(), elem_classes="status-md")
 
@@ -421,4 +425,10 @@ with gr.Blocks(title="AIC515 · AIForge-Doc Sahtecilik Lokalizasyonu") as demo:
     if XAI_OK:
         demo.load(None, None, None, js=XAI.viewer.ZOOM_JS)  # XAI görüntüleri: tekerlek yakınlaştırma · sürükleme · çift tık sıfırlama
 
+# ---------------------------------------------------------------- ÜRÜN SAYFASI (/analiz) + MCP aracı (analyze_document)
+with demo.route("Analiz", "/analiz"):
+    gr.Navbar(main_page_name="Laboratuvar")
+    build_product_page()
+
+restrict_mcp_tools()  # MCP'de yalnız analyze_document yayımlanır; deney sekmelerinin olayları REST API olarak kalır
 demo.queue(default_concurrency_limit=2)

@@ -15,6 +15,11 @@ Sekmeler
                      uygulanmış aktivasyon haritaları (conv / BN / aktivasyon), orijinalle karşılaştırma; xai_filters.py
                      (docs/XAI_FILTERS.md).
 
+Sayfalar
+  /         : Laboratuvar — yukarıdaki deney sekmeleri.
+  /analiz   : ürün sayfası — görüntü yükle → karar, işaretli bölgeler, rapor (appcore/product.py, appcore/analyze.py).
+  MCP       : /gradio_api/mcp/ — araç: analyze_document (gradio[mcp] kuruluysa).
+
 Çalıştırma
   Yerel (proje kökü):   python app/app.py                        → http://127.0.0.1:7860
   Hugging Face Space :  ZeroGPU (@spaces.GPU); veri/modeller özel bucket'tan AI515_DATA_ROOT (/data) altına bağlanır.
@@ -48,4 +53,4 @@ if __name__ == "__main__":
     port = int(os.environ.get("APP_PORT", "7860"))
     host = os.environ.get("APP_HOST", "0.0.0.0" if IN_SPACE else "127.0.0.1")
     demo.launch(server_name=host, server_port=port, inbrowser=(os.environ.get("APP_NO_BROWSER") is None and not IN_SPACE),
-                css=CSS, show_error=True)
+                css=CSS, theme=THEME, show_error=True, mcp_server=mcp_available())  # MCP: /gradio_api/mcp/ (araç: analyze_document)

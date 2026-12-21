@@ -29,7 +29,7 @@ openpyxl==3.1.5
 ultralytics==8.4.208
 
 # --- uygulama (kod/app) ve açıklanabilirlik
-gradio==6.31.0
+gradio[mcp]==6.31.0   # [mcp]: /gradio_api/mcp/ (analyze_document aracı); pydantic'i 2.12.x'e sabitler
 tabulate==0.10.0
 shap==0.51.0          # Python 3.11 için son sürüm; Space (Python 3.12) shap==0.54.1 kullanır
 

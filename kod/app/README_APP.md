@@ -26,7 +26,9 @@ karşılaştırmaya ve kararlarını **açıklamaya (XAI)** yarar.
 | Servisler | `appcore/simulation.py`, `batch.py` | tek örnek simülasyonu ve rapor dosyaları; toplu test, özet tablo ve grafik |
 | | `appcore/handlers.py` | diğer sekmelerin olay işleyicileri (girdi, taslaklar, ön işleme, U-Net, ResNet, işaretçi, sonuçlar) |
 | | `appcore/xai_bridge.py` | SHAP köprüsü: kurulum, tahmin, açıklama, model karşılaştırma, dışa aktarım |
-| Sunum | `appcore/theme.py` | CSS, sol panel açıklamaları, ortak görsel boyları (`H_SM/MD/LG/XL`) ve renk açıklaması |
+| Ürün | `appcore/analyze.py`, `product.py` | tek görüntü analizi (GT'siz), rapor dosyaları, `analyze_document` (API + MCP); ürün sayfası ve MCP araç süzgeci |
+| Sunum | `appcore/design.py` | tasarım sistemi: Gradio teması ve CSS belirteçleri |
+| | `appcore/theme.py` | CSS, sol panel açıklamaları, ortak görsel boyları (`H_SM/MD/LG/XL`) ve renk açıklaması |
 | | `appcore/ui.py` | açılış (model ön yükleme, XAI kurulumu), sekmeler, olay bağlantıları; `demo` |
 | XAI | `xai/`, `xai_filters.py` | SHAP paketi (registry → targets → adapters → manager → viz/compare → service; `fullimage`) ve katman filtreleri |
 | Veri dosyaları | `meta/` | eşikler, referans sonuçlar, işaretçi listesi, Faz 3 ve v2 tabloları |
@@ -46,8 +48,42 @@ Ortam değişkenleri (isteğe bağlı): `VIZE_ROOT` proje kökü (varsayılan: `
 Başlığın altındaki **Durum** satırı yüklü model sayısını, cihazı, örnek sayısını ve veri kökünü gösterir; uygulamanın
 gerçekten çalışır durumda olduğu buradan tek bakışta doğrulanır.
 
-## Sekmeler
+## Ürün sayfası ve MCP aracı
 
+Deney sekmelerinin yanında, tek bir görüntüyü GT ve veri seti olmadan analiz eden ayrı bir ürün sayfası vardır.
+
+| Giriş | Adres | İçerik |
+|---|---|---|
+| `python kod\app\app.py` | `/` | Laboratuvar: aşağıdaki deney sekmeleri |
+| | `/analiz` | Ürün sayfası: görüntü yükle → karar (SAHTE / GERÇEK / BELİRSİZ), işaretli bölgeler, model dökümü, rapor (MD · JSON · PNG) |
+| | `/gradio_api/mcp/` | MCP sunucusu (Streamable HTTP); tek araç: `analyze_document` |
+| `python kod\app\app_product.py` | `/` (7862) | Yalnız ürün sayfası + MCP; veri seti dizini, deney sekmeleri ve XAI yüklenmez (üç ağırlık yeter) |
+
+**Çekirdek** `appcore/analyze.py · analyze_image(img, profile)`: `standart` profilde üç model birlikte oy verir —
+YOLO11s kutu dedektörü (`aiforge-tiles-yolo11s-img1024-conserv-s42`), işaretçisiz eğitilmiş U-Net (`unet_bbox_mr_s42`) ve
+işaretçisiz eğitilmiş ResNet-18 (`resnet18_ft_full_mr_s42`); `hizli` profilde yalnız kutu dedektörü çalışır. Her model, val
+kümesinde (487 sahte + 487 authentic) kalibre edilmiş kendi görüntü eşiğiyle karar verir (`meta/image_tau.json`,
+`meta/resnet_image_tau.json`); karar çoğunluk oyudur, güven oy birliğine göre *yüksek / orta / düşük* olarak verilir.
+Çıktıda uydurma bir olasılık yoktur; her modelin skoru, eşiği ve val TPR/FPR değeri ayrıca listelenir. Bölgeler, sahte diyen
+ilk lokalizasyon modelinin haritasındaki bağlı bileşenlerdir. Çıkarım ve eşik kodu deney sekmeleriyle aynıdır (`models.gpu_infer`,
+`metrics.image_score`, `image_threshold`, `resnet_decision`).
+
+**MCP** (`pip install "gradio[mcp]==6.31.0"`; paket yoksa uygulama MCP'siz açılır):
+
+```powershell
+claude mcp add --transport http ai515 http://127.0.0.1:7860/gradio_api/mcp/
+```
+
+`analyze_document(image, profile="standart", include_overlay=False)` → JSON metni. `image`: http(s) adresi, `data:image/...;base64`
+URI ya da ham base64; yerelde mutlak dosya yolu da kabul edilir (Space'te dosya yolu ve iç ağ adresleri reddedilir).
+`include_overlay=True` işaretli görüntüyü `bindirme_jpeg_base64` alanında ekler (JPEG, uzun kenar ≤ 768 px). Hatalı girdide
+`{"hata": "<neden ve çözüm>"}` döner. Space'te araç adı Space önekiyle gelir (`ai515_analyze_document`) ve özel Space için `Authorization: Bearer <HF token>` başlığı gerekir. MCP'de yalnız bu araç yayımlanır (`product.restrict_mcp_tools`); deney sekmelerinin
+olayları REST API (`gradio_client`) olarak eskisi gibi erişilebilir. Aynı işlev REST'ten de çağrılır:
+`Client(url).predict(image=..., profile="standart", include_overlay=False, api_name="/analyze_document")`.
+
+Tasarım sistemi: `docs/design-system/aiforge-doc/MASTER.md` → `appcore/design.py` (tema + CSS belirteçleri, açık/koyu kip).
+
+## Sekmeler
 | Sekme | İçerik |
 |---|---|
 | **0 · Simülasyon** | (1) **Örnek seçimi:** bölüm, kaynak veri seti, üretici (Gemini/Ideogram), alan oranı, yeşil işaretçi, en fazla MP filtreleri; *Filtrele*, *Rastgele seç* ya da kimlikle seçim (`testing:000000700`). (2) **Senaryo:** sahte belge · authentic eş (negatif kontrol) · sahte, işaretçi onarılmış · authentic + yalnız işaretçi (kısayol testi); test-zamanı bozulması (JPEG Q75/Q50, 0.75×/0.5× ölçek, blur σ=1, gürültü σ=5); isteğe bağlı ön işleme pipeline'ı. (3) **Modeller:** U-Net (bbox/piksel/glif GT, PHASE 1 RGB/RGB+freq) ve ResNet-18 (ft/probe/scratch). Çıktı: 7 adımlı canlı günlük, adım adım galeri, yakın plan paneli, model başına tablo (görüntü skoru/eşiği, karar, doğru/yanlış, F1/IoU/AP/Oracle-F1 bbox-GT ve piksel-GT, kutu kapsama), otomatik yorum ve MD/JSON/CSV/PNG raporu. *Bu örneği ön işleme / model sekmelerine aktar* düğmesi. |
@@ -73,6 +109,7 @@ $env:AI515_TEST_N=35; python kod\tests\test_app.py     # işlemler, senaryolar, 
 python kod\tests\test_app_p3.py                        # Faz 3 modelleri (DeepLabV3+, YOLO11, birleşik kayıp): kayıtlı tahminlerle karşılaştırma
 python -m pytest kod\tests\test_xai.py -q              # SHAP paketi
 python kod\tests\test_xai_filters.py                   # katman filtreleri
+python kod\tests\test_analyze.py                       # ürün çekirdeği + MCP/API işlevi (48 kontrol)
 python kod\tests\ui_test.py http://127.0.0.1:7860/     # Playwright tarayıcı testi (uygulama açıkken)
 python kod\tools\capture_screens.py http://127.0.0.1:7860/   # rapor için güncel ekran görüntüleri → app\ekran_*.png
 python kod\hf_space\live_test.py --n 24                # canlı Space: 4 senaryo + 24 çift toplu test
