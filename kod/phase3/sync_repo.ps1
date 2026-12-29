@@ -10,11 +10,11 @@ $DST = Join-Path (Split-Path $SRC -Parent) "AIC515_repo"
 $XD = @("data", "models", "TESLIM_PAKETI", "_to_delete", ".archify", "__pycache__", ".git", "_arsiv", "_yedek", "_backup", "third_party", "logs_master", ".pytest_cache",
         "preds", "preds_boxes", "hists", "cache", "marker_repaired", "yolo_data", "weights",
         "TruFor", "ADCD-Net", "adcd", "seed_sources", "TEKMER", "vlm_verification", "xfer",
-        "benign_pasteback", "fullimage_resample", "reencode_png", "drafts", "_v2_zip",
+        "Kongre_Tam_Metin", "benign_pasteback", "fullimage_resample", "reencode_png", "drafts", "_v2_zip",
         "pixel_eps4", "pixel_eps8", "pixel_eps16", "pixel_eps8_morph", "pixel_eps8_morph_nm", "glyph", "glyph_v2", "glyph_v2_nm", "bbox_and_eps8")
 $XF = @("*.pt", "*.pth", "*.ckpt", "*.onnx", "*.npz", "*.npy", "*.zip", "*.tar", "*.gz", "*.parquet", "*.log", "*.done",
         "*.pdf.part", "token*", "*.env", ".env", "train_batch*.jpg", "val_batch*.jpg", "labels.jpg", "verification_grid.pdf",
-        "verification_grid_page*.png", "*_LOCAL_ONLY*")   # veri setinden kırpılmış görüntü + türetilmiş maske içeren, yeniden dağıtılmayan şekiller
+        "verification_grid_page*.png", "*_LOCAL_ONLY*", "ui_*.png")   # arayüz ekran görüntüleri ve veri setinden kırpılmış görüntü + türetilmiş maske içeren, yeniden dağıtılmayan şekiller
 robocopy $SRC $DST /E /XD $XD /XF $XF /NFL /NDL /NJH /NP /R:1 /W:1 | Out-Null
 # kod\ çatısına taşınan betiklerin depodaki eski konumlu kopyalarını kaldır (robocopy /PURGE kullanılmıyor)
 if (Test-Path "$SRC\kod") { Get-ChildItem "$SRC\kod" -Recurse -File -Include *.py, *.ps1 | ForEach-Object {

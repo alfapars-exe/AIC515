@@ -47,4 +47,4 @@ Adımlar `phase4_resnet\logs\<adım>.done` ile yeniden başlatılabilir.
 7. **Karşılaştırma:** aynı val protokolündeki U-Net / YOLO görüntü AUROC'ları (`kod/app/meta/image_tau.json`).
 
 ## 6. Dosyalar
-`p4common.py` (indeks, parça çıkarımı, model, kayan pencere) · `build_patches_p4.py` · `train_resnet_p4.py` · `eval_patches_p4.py` · `infer_images_p4.py` · `calibrate_p4.py` · `run_phase4.ps1`
+`p4common.py` (indeks, parça çıkarımı, model, kayan pencere) · `build_patches_p4.py` · `train_resnet_p4.py` · `eval_patches_p4.py` · `infer_images_p4.py` · `calibrate_p4.py` · `run_phase4.ps1` · `app_repro_check.py` (uygulamanın ResNet kararı Faz 4 hattıyla aynı mı; çıktı `phase4_resnet/results/app_repro_check.json`)
