@@ -124,6 +124,7 @@ def main():
                         private=None if not args.public_space else False)
         api.upload_folder(repo_id=args.space, repo_type="space", folder_path=str(SPACE_DIR), path_in_repo=".",
                           ignore_patterns=["_sample/*", "__pycache__/*", "*.pyc", "*.log", "deploy_hf.py", "space_logs.py", "space_status.py", "live_test.py"],
+                          delete_patterns=["*.py"],   # pakette artık bulunmayan modülleri Space'ten kaldırır (yüklenenler silinmez)
                           commit_message=args.message)
         # ---------- 3) volume + değişken
         api.set_space_volumes(args.space, [Volume(type="bucket", source=args.bucket, mount_path=args.mount, read_only=True)])
