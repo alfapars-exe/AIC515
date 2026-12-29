@@ -41,14 +41,14 @@ def block_grid(h, w, g=16):
     return [(ys[i], ys[i + 1], xs[j], xs[j + 1]) for i in range(g) for j in range(g)]
 
 
-def deletion_aopc(ad, t, win, ref, smap, ctx, steps=10, rng=None, n_rand=2):
+def deletion_aopc(ad, t, win, ref, smap, prepared, steps=10, rng=None, n_rand=2):
     """En yüksek SHAP blokları referansla değiştirildikçe hedef skorun düşüşü (AOPC; yüksek = sadık)."""
     blocks = block_grid(*smap.shape)
     sums = np.array([smap[a:b, c:d].sum() for a, b, c, d in blocks])
     orders = {"shap": np.argsort(-sums)}
     for k in range(n_rand):
         orders[f"rand{k}"] = (rng or np.random.default_rng(k)).permutation(len(blocks))
-    f0 = float(ad.predict_batch(win[None], t, ctx)[0, 0])
+    f0 = float(ad.predict_batch(win[None], t, prepared)[0, 0])
     out = {}
     for name, order in orders.items():
         imgs, cur = [], win.copy()
@@ -57,7 +57,7 @@ def deletion_aopc(ad, t, win, ref, smap, ctx, steps=10, rng=None, n_rand=2):
             for bi in order[s * per:(s + 1) * per]:
                 a, b, c, d = blocks[bi]; cur[a:b, c:d] = ref[a:b, c:d]
             imgs.append(cur.copy())
-        f = ad.predict_batch(np.stack(imgs), t, ctx)[:, 0]
+        f = ad.predict_batch(np.stack(imgs), t, prepared)[:, 0]
         out[name] = float(np.mean(f0 - f))
     rand = np.mean([v for k, v in out.items() if k.startswith("rand")])
     return f0, out["shap"], float(rand)
@@ -72,7 +72,7 @@ def pointing_hit(smap, gt_win):
     return float(gt_win[a:b, c:d].any())
 
 
-def marker_stats(A, smap, gt_win, mk_win):
+def marker_stats(smap, gt_win, mk_win):
     pos = np.clip(smap, 0, None); tot = pos.sum()
     out = dict(marker_mass=np.nan, marker_lift=np.nan, ring_mass=np.nan, ring_lift=np.nan, gt_mass=np.nan)
     if tot <= 0:
@@ -89,21 +89,27 @@ def marker_stats(A, smap, gt_win, mk_win):
     return out
 
 
-def select_inputs(A, n, max_mp, split="testing"):
+def select_inputs(c, n, max_mp, split="testing"):
     """TP / FN (sahte) ve TN / FP (authentic eş) gruplarından dengeli seçim — grup unet_bbox_s42 kararına göre."""
-    idx = A.dataset_index()
+    from appcore.domain.metrics import image_score
+
+    def score(img):
+        return image_score(c.engine.predict([ref_model], [], [img])[0][ref_model].probability)
+
+    idx = c.samples.index()
     cand = idx[(idx.split == split) & (idx.megapixels.astype(float) <= max_mp)]
-    cand = cand[[A.sample_exists(k) for k in cand.index]]
-    ref_model = "PHASE2/unet_bbox_s42" if "PHASE2/unet_bbox_s42" in A._REG else next(n_ for n_ in A._REG if "unet" in n_)
-    thr, _ = A.image_threshold(ref_model)
+    cand = cand[[c.samples.exists(k) for k in cand.index]]
+    ref_model = "PHASE2/unet_bbox_s42" if "PHASE2/unet_bbox_s42" in c.store.loaded else next(m for m in c.store.loaded if "unet" in m)
+    thr, _ = c.thresholds.image_threshold(ref_model)
     items = []
     for k in cand.index[: max(4 * n, 24)]:
-        f, m, a, meta = A.load_dataset_sample(k)
-        sc = A.image_score(A.gpu_infer([ref_model], [], [f], 112)[0][ref_model][0])
+        s = c.samples.load(k)
+        f, m, a, meta = s.image, s.mask, s.authentic, s.meta
+        sc = score(f)
         items.append(dict(key=k, kind="forged", rgb=f, mask=m, auth=a, group="TP" if sc >= thr else "FN", score=sc,
                           tool=meta.get("tool"), area=meta.get("area_bin"), marker=bool(meta.get("has_marker_index"))))
         if a is not None:
-            sa = A.image_score(A.gpu_infer([ref_model], [], [a], 112)[0][ref_model][0])
+            sa = score(a)
             items.append(dict(key=k + ":auth", kind="authentic", rgb=a, mask=None, auth=None, group="FP" if sa >= thr else "TN",
                               score=sa, tool=meta.get("tool"), area="—", marker=False))
     by = {g: [it for it in items if it["group"] == g] for g in ("TP", "FN", "TN", "FP")}
@@ -127,14 +133,22 @@ def main():
     ap.add_argument("--csv", default=str(ROOT / "docs" / "xai_benchmark.csv"))
     args = ap.parse_args()
 
-    import app as A
-    X = A.XAI
-    t_all = time.time()
-    cfg = X.ExplainConfig(method="partition", reference="auto", max_evals=args.max_evals, batch_size=16)
-    rng = np.random.default_rng(0)
-    log(f"cihaz {A.DEVICE} · {len(A.XAI_SPECS)} checkpoint · max_evals {args.max_evals}")
+    from app import container as c
+    from appcore.domain.marker import green_marker_mask
+    from appcore.xai.shap import compare
+    from appcore.xai.shap.config import ExplainConfig
+    from appcore.xai.shap.runner import ExplanationRunner
+    from appcore.xai.shap.specs import UNSUPPORTED_MODELS
+    from appcore.xai.shap.targets import INPUT_SPACES, window_mask
 
-    inputs, ref_model, thr = select_inputs(A, args.n, args.max_mp)
+    registry = c.shap.registry
+    specs, runner = registry.specs, ExplanationRunner(registry, c.device)
+    t_all = time.time()
+    cfg = ExplainConfig(method="partition", reference="auto", max_evals=args.max_evals, batch_size=16)
+    rng = np.random.default_rng(0)
+    log(f"cihaz {c.device} · {len(specs)} checkpoint · max_evals {args.max_evals}")
+
+    inputs, ref_model, thr = select_inputs(c, args.n, args.max_mp)
     log(f"{len(inputs)} girdi seçildi: " + ", ".join(f"{it['key']}[{it['group']}]" for it in inputs))
     if not inputs:
         raise SystemExit("veri yok")
@@ -142,51 +156,50 @@ def main():
     # ---------------- A) durum
     status_rows = []
     probe = next((it for it in inputs if it["kind"] == "forged"), inputs[0])
-    for name, sp in A.XAI_SPECS.items():
+    for name, sp in specs.items():
         t0 = time.time()
         try:
-            res = A.gpu_infer([name] if sp.family == "unet" else [], [name] if sp.family == "resnet" else [], [probe["rgb"]], 112)[0]
-            tg = X.decision_targets(res, A.XAI_SPECS, probe["rgb"].shape, A.XAI_DEPS)
-            r = X.run_jobs(tg, probe["rgb"], probe["auth"], A.XAI_DEPS, A.XAI_SPECS,
-                           X.ExplainConfig(max_evals=args.status_evals, batch_size=16))[0]
+            res = c.engine.predict([name] if sp.family == "unet" else [], [name] if sp.family == "resnet" else [], [probe["rgb"]])[0]
+            tg = registry.decision_targets(res, probe["rgb"].shape)
+            r = runner.run(tg, probe["rgb"], probe["auth"], ExplainConfig(max_evals=args.status_evals, batch_size=16))[0]
             status_rows.append(dict(model=sp.label, name=name, family=sp.family, in_ch=sp.in_ch, status=r.status,
                                     add_err=r.add_err, n_evals=r.n_evals, seconds=r.seconds, note=r.message))
         except Exception as e:
             status_rows.append(dict(model=sp.label, name=name, family=sp.family, in_ch=sp.in_ch, status="FAIL",
                                     note=f"{type(e).__name__}: {e}", seconds=time.time() - t0))
         log(f"durum {sp.label}: {status_rows[-1]['status']} ({status_rows[-1].get('seconds', 0):.1f}s)")
-    for sp in X.UNSUPPORTED_MODELS:
+    for sp in UNSUPPORTED_MODELS:
         status_rows.append(dict(model=sp.label, name=sp.name, family=sp.family, in_ch=None, status=sp.status, note=sp.reason))
 
     # ---------------- B) çekirdek modeller
-    core = [m for m in args.models.split(",") if m in A.XAI_SPECS]
+    core = [m for m in args.models.split(",") if m in specs]
     rows = []
     for it in inputs:
-        res = A.gpu_infer([m for m in core if "unet" in m], [m for m in core if "resnet" in m], [it["rgb"]], 112)[0]
-        tg = X.decision_targets(res, A.XAI_SPECS, it["rgb"].shape, A.XAI_DEPS)
-        rs = X.run_jobs(tg, it["rgb"], it["auth"], A.XAI_DEPS, A.XAI_SPECS, cfg)
+        res = c.engine.predict([m for m in core if "unet" in m], [m for m in core if "resnet" in m], [it["rgb"]])[0]
+        tg = registry.decision_targets(res, it["rgb"].shape)
+        rs = runner.run(tg, it["rgb"], it["auth"], cfg)
         for t, r in zip(tg, rs):
             row = dict(input=it["key"], kind=it["kind"], group=it["group"], tool=it["tool"], area=it["area"], marker=it["marker"],
                        model=r.label, status=r.status, reference=r.reference, fx=r.fx, base=r.base, add_err=r.add_err,
                        n_evals=r.n_evals, seconds=r.seconds, peak_mem_mb=r.peak_mem_mb)
             if r.ok:
-                ad = X.adapter_for(A.XAI_SPECS[t.model], A.XAI_DEPS)
-                img_p = X.prepare_for(t.prep, it["rgb"], A.XAI_DEPS)[0]
-                win = img_p[t.y:t.y + t.h, t.x:t.x + t.w].copy()
+                ad = registry.explainer(t.model).window_adapter(specs[t.model])
+                img_p = INPUT_SPACES[t.prep].prepare(it["rgb"])[0]
+                win = t.crop(img_p).copy()
                 if it["auth"] is not None and r.reference == "authentic eş":
-                    ref = X.prepare_for(t.prep, it["auth"], A.XAI_DEPS)[0][t.y:t.y + t.h, t.x:t.x + t.w]
+                    ref = t.crop(INPUT_SPACES[t.prep].prepare(it["auth"])[0])
                 else:
                     import cv2
                     ref = cv2.blur(win, (32, 32))
                 smap = r.shap_map()
-                f0, aopc, aopc_r = deletion_aopc(ad, t, win, ref, smap, {"prepared": img_p}, rng=rng)
-                gt_w = X.window_mask(it["mask"], t, A.XAI_DEPS) if it["mask"] is not None else None
-                gm = A.green_marker_mask(it["rgb"])
+                f0, aopc, aopc_r = deletion_aopc(ad, t, win, ref, smap, img_p, rng=rng)
+                gt_w = window_mask(it["mask"], t) if it["mask"] is not None else None
+                gm = green_marker_mask(it["rgb"])
                 if it["auth"] is not None:
-                    gm &= ~A.green_marker_mask(it["auth"])
-                mk_w = X.window_mask(gm, t, A.XAI_DEPS)
+                    gm &= ~green_marker_mask(it["auth"])
+                mk_w = window_mask(gm, t)
                 row.update(aopc_shap=aopc, aopc_random=aopc_r, pointing=pointing_hit(smap, gt_w),
-                           **marker_stats(A, smap, gt_w, mk_w))
+                           **marker_stats(smap, gt_w, mk_w))
             rows.append(row)
             log(f"{it['key']}[{it['group']}] {r.label}: {r.status} {r.seconds:.1f}s add_err={r.add_err:.1e}")
 
@@ -194,14 +207,14 @@ def main():
     seed_rows = []
     forged = [it for it in inputs if it["kind"] == "forged"][: args.seed_images]
     for fam, models in SEED_FAMILIES.items():
-        models = [m for m in models if m in A.XAI_SPECS]
+        models = [m for m in models if m in specs]
         if len(models) < 2:
             continue
         for it in forged:
-            res = A.gpu_infer(models, [], [it["rgb"]], 112)[0]
-            tg = X.common_window_targets(models, res, A.XAI_SPECS, it["rgb"].shape, it["mask"], A.XAI_DEPS)
-            rs = X.run_jobs(tg, it["rgb"], it["auth"], A.XAI_DEPS, A.XAI_SPECS, cfg)
-            cmp = X.compare.compare_results(rs)
+            res = c.engine.predict(models, [], [it["rgb"]])[0]
+            tg = registry.common_window_targets(models, res, it["rgb"].shape, it["mask"])
+            rs = runner.run(tg, it["rgb"], it["auth"], cfg)
+            cmp = compare.compare_results(rs)
             if "iou" in cmp:
                 n = len(cmp["names"]); off = [(i, j) for i in range(n) for j in range(i + 1, n)]
                 seed_rows.append(dict(family=fam, input=it["key"], iou_mean=float(np.nanmean([cmp["iou"][i, j] for i, j in off])),
@@ -215,7 +228,7 @@ def main():
     st.to_csv(Path(args.csv).with_name("xai_status.csv"), index=False)
     if len(sd):
         sd.to_csv(Path(args.csv).with_name("xai_seed_stability.csv"), index=False)
-    write_report(out, A, args, df, st, sd, inputs, ref_model, thr, time.time() - t_all)
+    write_report(out, c.engine.compute, args, df, st, sd, inputs, ref_model, thr, time.time() - t_all)
     log(f"rapor → {out} ({time.time() - t_all:.0f} s)")
 
 
@@ -226,13 +239,13 @@ def _fmt(v, nd=3):
         return str(v)
 
 
-def write_report(out, A, args, df, st, sd, inputs, ref_model, thr, total_s):
+def write_report(out, compute, args, df, st, sd, inputs, ref_model, thr, total_s):
     L = ["# XAI (SHAP) test raporu", "",
-         f"Üretildi: {datetime.datetime.now().strftime('%Y-%m-%d %H:%M')} · `scripts/xai_benchmark.py` · cihaz **{A.DEVICE}** "
-         f"(ZeroGPU={A.ZERO_GPU}) · toplam {total_s / 60:.1f} dk",
+         f"Üretildi: {datetime.datetime.now().strftime('%Y-%m-%d %H:%M')} · `scripts/xai_benchmark.py` · cihaz **{compute.device}** "
+         f"(ZeroGPU={compute.zero_gpu}) · toplam {total_s / 60:.1f} dk",
          f"Ayarlar: Partition, referans = authentic eş (varsa) yoksa blur(32,32), max_evals = {args.max_evals} "
          f"(durum taraması {args.status_evals}), {len(inputs)} girdi, grup modeli `{ref_model}` (eşik {thr:.3f}).", ""]
-    if str(A.DEVICE) == "cpu":
+    if str(compute.device) == "cpu":
         L += ["> **Not:** Bu çalıştırma CPU'da ve düşük bütçeyle yapıldı; süreler GPU'yu temsil etmez ve Partition haritaları "
               "daha kaba bölümlemelidir. GPU'da `python scripts/xai_benchmark.py --n 24` ile yeniden üretin.", ""]
     L += ["## A) Model durumu", "", "| Model | Ad | Aile | Kanal | Durum | Toplamsallık hatası | Değerlendirme | Süre s | Not |",

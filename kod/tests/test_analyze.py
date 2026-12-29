@@ -1,7 +1,7 @@
-"""test_analyze.py — ürün çekirdeği (appcore/analyze.py) ve ürün sayfası yardımcıları (appcore/product.py).
+"""test_analyze.py — ürün çekirdeği (services/analysis.py) ve ürün sayfası yardımcıları (ui/product_page.py).
 
 Veri setinden N sahte + N authentic eş üzerinde: sonuç şeması, karar, bölge–GT kesişimi; hatalı girdiler; MCP/API
-işlevi (dosya yolu, data URI, geçersiz kaynak); rapor dosyaları. Araştırma arayüzü (appcore.ui) yüklenmez.
+işlevi (dosya yolu, data URI, geçersiz kaynak); rapor dosyaları. Araştırma arayüzü (ui/lab_app.py) kurulmaz.
 
 Kullanım (proje kökü):  python kod/tests/test_analyze.py        ($env:AI515_ANALYZE_N, varsayılan 6)
 Çıkış kodu: başarısız kontrol sayısı (0 = tümü geçti)."""
@@ -20,9 +20,15 @@ sys.path.insert(0, str(KOD / "app"))
 
 import numpy as np  # noqa: E402
 import cv2  # noqa: E402
-from appcore import analyze as A  # noqa: E402
-from appcore import product as P  # noqa: E402
-from appcore.config import DATA  # noqa: E402
+from appcore.container import build_container  # noqa: E402
+from appcore.errors import AnalyzeError  # noqa: E402
+from appcore.services.analysis import MAX_SIDE  # noqa: E402
+from appcore.ui import product_page as P  # noqa: E402
+from appcore.ui.mcp import make_analyze_document  # noqa: E402
+
+C = build_container()
+DATA, analyzer = C.settings.dataset, C.analyzer
+analyze_document = make_analyze_document(C.analyzer, C.images, C.reports)
 
 N = int(os.environ.get("AI515_ANALYZE_N", "6"))
 FAIL, TOTAL = [], 0
@@ -40,13 +46,13 @@ KEYS = {"karar", "guven", "ozet", "sahte_oyu", "model_sayisi", "profil", "modell
 T = DATA / "TestingSet"
 forged = sorted((T / "images").glob("*.png"))[:N]
 check(len(forged) == N, f"test kümesinde {N} sahte görüntü bulundu ({T})")
-check(len(A.analyze_models("standart")) == 3 and len(A.analyze_models("hizli")) == 1, "profil modelleri: standart 3 · hızlı 1")
+check(len(analyzer.models("standart")) == 3 and len(analyzer.models("hizli")) == 1, "profil modelleri: standart 3 · hızlı 1")
 
 print("— sahte görüntüler")
 n_forged_ok, n_hit = 0, 0
 for p in forged:
     img = cv2.cvtColor(cv2.imread(str(p)), cv2.COLOR_BGR2RGB)
-    r, v = A.analyze_image(img)
+    r, v = analyzer.analyze(img)
     check(KEYS <= set(r) and r["karar"] in ("SAHTE", "GERÇEK", "BELİRSİZ") and r["guven"] in ("yüksek", "orta", "düşük"), f"{p.name}: şema")
     check(json.loads(json.dumps(r, ensure_ascii=False)) == r, f"{p.name}: JSON'a yazılabilir")
     check(r["sahte_oyu"] == sum(m["karar"] == "SAHTE" for m in r["modeller"]) and all((m["skor"] >= m["esik"]) == (m["karar"] == "SAHTE") for m in r["modeller"]),
@@ -64,7 +70,7 @@ print("— authentic görüntüler")
 auth = sorted((T / "authentic").glob("*.png"))[:N]
 n_auth_ok = 0
 for p in auth:
-    r, _ = A.analyze_image(cv2.cvtColor(cv2.imread(str(p)), cv2.COLOR_BGR2RGB))
+    r, _ = analyzer.analyze(cv2.cvtColor(cv2.imread(str(p)), cv2.COLOR_BGR2RGB))
     n_auth_ok += r["karar"] != "SAHTE"
     print(f"  bilgi {p.name}: {r['karar']} ({r['sahte_oyu']}/{r['model_sayisi']})", flush=True)
 check(n_auth_ok >= max(1, N - 2), f"authentic görüntülerde SAHTE denmedi: {n_auth_ok}/{len(auth)} (en az {max(1, N - 2)})")
@@ -73,36 +79,36 @@ print("— girdi biçimleri ve hatalar")
 base = cv2.cvtColor(cv2.imread(str(forged[0])), cv2.COLOR_BGR2RGB)
 for name, x in (("gri seviye", cv2.cvtColor(base, cv2.COLOR_RGB2GRAY)), ("RGBA", np.dstack([base, np.full(base.shape[:2], 255, np.uint8)])),
                 ("float [0,1]", base.astype(np.float32) / 255.0)):
-    r, _ = A.analyze_image(x, "hizli")
+    r, _ = analyzer.analyze(x, "hizli")
     check(r["model_sayisi"] == 1 and r["boyut"]["genislik"] == base.shape[1], f"{name}: kabul edildi ({r['karar']})")
 big = cv2.resize(base, (5000, 3000), interpolation=cv2.INTER_NEAREST)
-r, v = A.analyze_image(big, "hizli")
-check(max(v["girdi"].shape[:2]) == A.ANALYZE_MAX_SIDE and any("küçültüldü" in u for u in r["uyarilar"]), "5000 px girdi küçültüldü ve uyarı verildi")
+r, v = analyzer.analyze(big, "hizli")
+check(max(v["girdi"].shape[:2]) == MAX_SIDE and any("küçültüldü" in u for u in r["uyarilar"]), "5000 px girdi küçültüldü ve uyarı verildi")
 for name, x in (("None", None), ("boş dizi", np.zeros((0, 0, 3), np.uint8)), ("10×10", np.zeros((10, 10, 3), np.uint8)), ("5 kanal", np.zeros((100, 100, 5), np.uint8))):
     try:
-        A.analyze_image(x); check(False, f"{name}: hata bekleniyordu")
-    except A.AnalyzeError as e:
+        analyzer.analyze(x); check(False, f"{name}: hata bekleniyordu")
+    except AnalyzeError as e:
         check(len(str(e)) > 20, f"{name}: {e}")
 try:
-    A.analyze_image(base, "yok"); check(False, "bilinmeyen profil: hata bekleniyordu")
-except A.AnalyzeError as e:
+    analyzer.analyze(base, "yok"); check(False, "bilinmeyen profil: hata bekleniyordu")
+except AnalyzeError as e:
     check("standart" in str(e), f"bilinmeyen profil: {e}")
 
 print("— MCP / API işlevi")
-j = json.loads(A.analyze_document(str(forged[0])))
+j = json.loads(analyze_document(str(forged[0])))
 check(j.get("karar") in ("SAHTE", "GERÇEK", "BELİRSİZ") and "bindirme_jpeg_base64" not in j, "dosya yolu → JSON sonuç (bindirme istenmedi)")
 check(len(j["dosyalar"]) == 4 and all(Path(f).is_file() and Path(f).stat().st_size > 0 for f in j["dosyalar"]), "rapor dosyaları yazıldı (MD, JSON, 2 PNG)")
 uri = "data:image/png;base64," + base64.b64encode(forged[0].read_bytes()).decode()
-j2 = json.loads(A.analyze_document(uri, "hizli", True))
+j2 = json.loads(analyze_document(uri, "hizli", True))
 ov = cv2.imdecode(np.frombuffer(base64.b64decode(j2.get("bindirme_jpeg_base64", "")), np.uint8), cv2.IMREAD_COLOR)
-check(j2.get("karar") == json.loads(A.analyze_document(str(forged[0]), "hizli"))["karar"] and ov is not None and max(ov.shape[:2]) <= 768,
+check(j2.get("karar") == json.loads(analyze_document(str(forged[0]), "hizli"))["karar"] and ov is not None and max(ov.shape[:2]) <= 768,
       "data URI → aynı karar; bindirme JPEG çözülüyor (≤ 768 px)")
 for name, src in (("boş", ""), ("anlamsız metin", "bu-bir-goruntu-degil"), ("bozuk data URI", "data:image/png;base64,AAAA"), ("olmayan dosya", r"C:\yok\yok.png")):
-    j3 = json.loads(A.analyze_document(src))
+    j3 = json.loads(analyze_document(src))
     check(set(j3) == {"hata"} and len(j3["hata"]) > 20, f"{name}: {j3.get('hata')}")
 
 print("— ürün sayfası yardımcıları")
-r, v = A.analyze_image(base)
+r, v = analyzer.analyze(base)
 h = P.verdict_html(r)
 check('role="status"' in h and r["karar"] in h and "<svg" in h, "karar kartı: durum rolü, metin ve simge birlikte")
 reg, mod = P._tables(r)

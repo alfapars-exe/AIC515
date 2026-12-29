@@ -1,6 +1,6 @@
-# XAI · SHAP açıklamaları (sekme 8 · Açıklanabilirlik (XAI) › SHAP Açıklamaları ve `xai/` paketi)
+# XAI · SHAP açıklamaları (sekme 8 · Açıklanabilirlik (XAI) › SHAP Açıklamaları ve `appcore/xai/shap/` paketi)
 
-> Sekme 8 iki bağımsız alt sekmeden oluşur: **SHAP Açıklamaları** (bu belge) ve **Katman Filtreleri** (`xai_filters.py`, [XAI_FILTERS.md](XAI_FILTERS.md)).
+> Sekme 8 iki bağımsız alt sekmeden oluşur: **SHAP Açıklamaları** (bu belge) ve **Katman Filtreleri** (`appcore/xai/filters/`, [XAI_FILTERS.md](XAI_FILTERS.md)).
 
 Bu belge, AIC515 uygulamasına eklenen SHAP tabanlı açıklanabilirlik modülünü anlatır: hangi model için hangi
 yöntemin neden seçildiği, mimari, kullanım ve sınırlamalar. Test sonuçları: [`xai_test_report.md`](xai_test_report.md).
@@ -23,7 +23,7 @@ checkpoint'lerin tamamı otomatik olarak açıklanabilir hale gelir.
 ## 2. Ne açıklanıyor? Hedefler
 
 SHAP her zaman modelin **gerçek** çıktısından türetilen **skaler** bir hedefi açıklar. Adaptör, uygulamanın kendi ön
-işleme ve ileri geçiş fonksiyonlarını çağırır (`_unet_prepare`, `_unet_window_forward`, `norm_chw`,
+işleme ve ileri geçiş fonksiyonlarını çağırır (`prepare_fullimage`, `window_forward`, `norm_chw`,
 `project_freq_channels`, `image_score`); kopya kod yoktur.
 
 | Arayüz seçeneği | ResNet-18 | U-Net |
@@ -47,7 +47,7 @@ için ortalama 0.12'ye düşüyor ve görüntü FN oluyor. Arayüz her açıklam
 
 Önceki hedefler tek bir 512 px pencereyi ya da 224 px patch'i açıklıyordu: harita orijinal belgenin yalnız bir bölümünü
 kapsıyordu ve U-Net'te açıklanan pencere skoru uygulamanın tam görüntü skorundan farklıydı (§2). Yeni varsayılan hedefler
-(`xai/fullimage.py`) modelin **uygulamadaki tam görüntü çıktısını** açıklar:
+(`xai/shap/grid.py`) modelin **uygulamadaki tam görüntü çıktısını** açıklar:
 
 | Arayüz seçeneği | U-Net / DeepLabV3+ (3/5 kanal) | ResNet-18 | YOLO11s |
 |---|---|---|---|
@@ -104,34 +104,31 @@ haritası SAHTE'nin tam negatifidir; ayrı hesaplanmaz, iki panel olarak göster
 pozitif SHAP kütlesinin GT kutusu içi / kutu kenar halkası (±6 px) / yeşil işaretçi pikselleri / geri kalan
 arasındaki dağılımını verir. Bu grafik projenin işaretçi kısayolu bulgusunu (PHASE 2 Ek-C) doğrudan ölçer.
 
-## 4. Mimari — `xai/` paketi (app.py'nin yanında)
+## 4. Mimari — `kod/app/appcore/xai/shap/`
 
 ```
-xai/
-  registry.py   Deps (app fonksiyonları enjekte edilir; döngüsel import yok) · ModelSpec · build_registry
-                · UNSUPPORTED_MODELS (SVM/RF UNSUPPORTED, YOLO/ViT N/A + gerekçe)
-  targets.py    TargetSpec (pencere, bölge, geçerli pikseller, patch'ler) · decision / detection / gt / common_window
-                hedef üreticileri · unet_geometry (= app._unet_prepare) · window_mask
-  fullimage.py  tam görüntü hedefleri (U-Net/ResNet/YOLO) · ızgara göstergeli Partition (grid_explain) · toplu, önbellekli
-                değerlendiriciler (UNetFull, ResNetFull, YoloFull) · döşemeli yerel mozaik · run_full_jobs
-  viewer.py     ekran ölçekleme (en-boy korunur) · katkı dağılımı şekli · 300 dpi PNG/PDF yayın şekli · natif dışa aktarım ·
-                yakınlaştırma/kaydırma JS + CSS (SHAP ve Kernel sekmeleri ortak)
-  adapters.py   BaseShapAdapter → predict_batch(NHWC 0–255) → (N,1) · ResNetPatchAdapter · UNetWindowAdapter (3/5 kanal)
-                · UnsupportedAdapter (XAIUnsupported) · run_jobs (GPU fonksiyonunun içinde) · model_fingerprint
-  manager.py    XAIManager: LRU önbellek (görüntü sha1 + model + hedef + yöntem + referans + bütçe); yalnız eksikler hesaplanır
-  viz.py        RdBu (simetrik ölçek) ısı haritası, bindirme, pozitif/negatif, SAHTE|GERÇEK, bölge kütlesi, konum, özet şekil
-  compare.py    ölçek/hedef uyumu, ortak kesişime kırpma, normalizasyon, top-%5 IoU/Dice, 16×16 blok Spearman, ortak/özgü harita
-  service.py    ExplanationResult · JSON / PNG / NPZ (float16) / MD dışa aktarım
+xai/shap/
+  registry.py   ExplainerRegistry: checkpoint → (ModelSpec, FamilyExplainer); karar / tespit / GT / ortak pencere / tam görüntü hedefleri
+  specs.py      ModelSpec · UNSUPPORTED_MODELS (SVM/RF UNSUPPORTED, ViT N/A + gerekçe)
+  families/     aile başına SHAP desteği (segmentation, resnet, yolo); yeni aile = yeni dosya + EXPLAINERS satırı
+  targets.py    TargetSpec (pencere, bölge, geçerli pikseller, patch'ler) · INPUT_SPACES (modelin gördüğü görüntü) · window_mask
+  window.py     pencere / patch açıklayıcıları: predict_batch(NHWC 0–255) → (N,1) · Partition ve Gradient · model_fingerprint
+  grid.py       ızgara göstergeli Partition: tam görüntü SHAP ve döşemeli yerel mozaik
+  runner.py     ExplanationRunner: iş listesini yürütür; bir modelin hatası diğerlerini durdurmaz
+  task.py       GPU görevi (modül düzeyi işlev; açıklayıcılar görevin içinde kurulur, dönüş numpy + meta veri)
+  manager.py    ExplanationCache: LRU önbellek (görüntü sha1 + model + hedef + yöntem + referans + bütçe)
+  modes.py      arayüzdeki hedef türleri → iş listesi
+  service.py    ShapService: ① tahmin → ② açıklama → ③ karşılaştırma · session.py oturum durumu
+  render.py     paneller ve özet metinleri · viz.py şekiller · compare.py karşılaştırma ölçütleri
+  results.py    ExplanationResult · export.py JSON / PNG / NPZ (float16) / MD
+xai/viewer.py   ekran ölçekleme, yayın şekli, yakınlaştırma/kaydırma (SHAP ve Katman Filtreleri ortak)
 ```
 
-`app.py`'deki değişiklikler (sınırlı):
-1. `_unet_prepare` ve `_unet_window_forward` yardımcıları: `_predict_unet` içindeki hazırlık ve pencere ileri geçişi bu iki fonksiyona taşındı. Davranış değişmedi; 3 ve 5 kanallı ve küçültme yolunda **bit düzeyinde aynılık** test edilir.
-2. `xai_setup()`: modeller yüklendikten sonra bağımlılıkların enjeksiyonu, kayıt ve yönetici.
-3. `_gpu_explain` (`@gpu(duration=_dur_explain)`, `_gpu_infer` ile aynı desen). SHAP nesneleri GPU fonksiyonunun içinde kurulur; dönüş yalnız numpy (float16) ve meta veridir. `gpu_explain`, işleri ZeroGPU'nun ≤ 120 s sınırına sığacak parçalara böler.
-4. Sekme 8 ve olayları. 0–7 sekmeleri, `gpu_infer`, `_predict_*`, metrikler ve ağırlıklar değişmedi.
+SHAP, uygulamanın çıkarım çekirdeğini (`modeling/windows.py`, `modeling/segmentation.py: window_forward`) doğrudan çağırır;
+3 ve 5 kanallı ve küçültme yolunda **bit düzeyinde aynılık** test edilir. İşler ZeroGPU'nun ≤ 120 s sınırına sığacak parçalara bölünür.
 
 Bütünlük garantileri (testli): SHAP öncesi ve sonrası `state_dict` sha256 aynı, tüm `param.grad is None`
-(gradyan açıklamasında parametreler geçici olarak dondurulur), modeller `eval()` modunda ve `gpu_infer` çıktıları
+(gradyan açıklamasında parametreler geçici olarak dondurulur), modeller `eval()` modunda ve tahmin çıktıları
 bit düzeyinde aynı.
 
 ## 5. Kullanım
@@ -145,12 +142,14 @@ bit düzeyinde aynı.
 
 **Program içinden:**
 ```python
-import app as A
-X = A.XAI
-res = A.gpu_infer(["PHASE2/unet_bbox_s42"], ["PHASE1/resnet18_ft_best"], [rgb], 112)[0]
-jobs = X.decision_targets(res, A.XAI_SPECS, rgb.shape, A.XAI_DEPS)
-out = A.XAI_MGR.explain(rgb, auth, jobs, X.ExplainConfig(method="partition", reference="auto", max_evals=1000))
-cmp = X.compare.compare_results(out, rgb)
+from app import container as c          # kod/app sys.path'te
+from appcore.xai.shap import compare
+from appcore.xai.shap.config import ExplainConfig
+
+preds = c.engine.predict(["PHASE2/unet_bbox_s42"], ["PHASE1/resnet18_ft_best"], [rgb])[0]
+jobs = c.shap.registry.decision_targets(preds, rgb.shape)
+out = c.shap.cache.explain(rgb, auth, jobs, ExplainConfig(method="partition", reference="auto", max_evals=1000))
+cmp = compare.compare_results(out, rgb)
 ```
 
 **Test ve benchmark:**

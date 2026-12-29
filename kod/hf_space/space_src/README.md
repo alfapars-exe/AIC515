@@ -61,4 +61,4 @@ Lisans notu: YOLO11 çıkarımı **Ultralytics** (AGPL-3.0) kütüphanesini kull
 - Faz 4: tam veriyle eğitilen ResNet-18 yama sınıflandırıcısı (3 tohum, kalibre eşik) test AUROC 0.978; kalıntı onarıldığında doğru tespit oranı 0.995'ten 0.471'e düşüyor.
 - İşaretçisi onarılmış görüntülerle yeniden eğitilen kutu U-Net (3 tohum) bağımlılığı kaybediyor (onarım ΔAP +0.017) ve işaretçisiz AIForge-Doc v2'de 0.711 kutu AUPRC veriyor (standart 0.520).
 
-Kod: `app.py` (Gradio), `xai/` (SHAP açıklanabilirlik paketi), `baselines/features_classical.py` (56 klasik öznitelik). Dağıtım: proje deposundaki `hf_space/deploy_hf.py`.
+Kod: `app.py` (Gradio), `appcore/` (uygulama katmanları ve XAI), `baselines/features_classical.py` (56 klasik öznitelik). Dağıtım: proje deposundaki `hf_space/deploy_hf.py`.

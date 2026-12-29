@@ -23,11 +23,11 @@ Vize Proje/
 │  ├─ phase3_yolo/           YOLO11: veri dönüştürme, eğitim, kutu→harita çıkarımı, tespit ölçütleri
 │  ├─ phase3_v2/             AIForge-Doc v2 harici testi
 │  ├─ phase4_resnet/         Faz 4: ResNet-18 tam veri + işaretçi onarımı + görüntü düzeyi eşik kalibrasyonu
-│  ├─ app/                   Gradio uygulaması: app.py (giriş) + appcore/ (13 modül) + xai/ + xai_filters.py + meta/
+│  ├─ app/                   Gradio uygulaması: app.py (giriş) + appcore/ (domain, modeling, infrastructure, services, xai, ui) + meta/
 │  ├─ hf_space/              Space dağıtım betikleri + space_src/ (Space README, requirements)
 │  ├─ tools/                 build_report.py, build_space.py, make_arch_figures.py, capture_screens.py, build_manuscript.py ...
 │  ├─ scripts/               xai_benchmark.py
-│  └─ tests/                 test_app.py, test_app_p3.py, test_xai.py, test_xai_filters.py, ui_test.py, run_all_tests.ps1
+│  └─ tests/                 unit/, golden/, test_app.py, test_app_p3.py, test_xai.py, test_xai_filters.py, ui_test.py, run_all_tests.ps1
 ├─ third_party/              TruFor, ADCD-Net (üçüncü parti kod + ağırlıklar; kendi lisansları)
 ├─ data/  models/            veri seti (yeniden dağıtılmaz) · eğitilmiş ağırlıklar
 ├─ dataset_audit/ baselines/ phase2/ phase3/ phase3_yolo/ phase3_v2/ phase4_resnet/ tests/    yalnız ÇIKTILAR (sonuç tabloları, şekiller, günlükler)

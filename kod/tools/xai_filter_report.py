@@ -19,7 +19,7 @@ ROOT = _ROOT
 sys.path.insert(0, str(_KOD / "app"))
 import cv2
 import numpy as np
-import xai_filters as XF
+from appcore.xai import filters as XF
 
 OUT = ROOT / "reports" / "xai_filters"
 FIG = OUT / "figs"
@@ -53,11 +53,12 @@ def main():
     img = cv2.cvtColor(cv2.imread(p), cv2.COLOR_BGR2RGB)
     mask = cv2.imread(p.replace("images", "masks"), cv2.IMREAD_GRAYSCALE)
     specs = {s.key: s for s in XF.discover_models(ROOT / "models", ROOT / "phase3_yolo" / "runs")}
+    analyzer = XF.FilterAnalyzer(XF.ModelLoader())
     figs = {}
     for k in REPR:
         if k not in specs:
             continue
-        an = XF.run_analysis(specs[k], img, mask, XF.MODE_CROP, 512, "CPU", 6)
+        an = analyzer.run(specs[k], img, mask, XF.MODE_CROP, 512, "CPU", 6)
         L = an.layers[0]
         st = list(L.stages)[-1]
         tag = k.replace("/", "_")
@@ -73,7 +74,6 @@ def main():
         if len(an.layers) > 1:
             L2 = an.layers[1]
             figs[k]["files"].append(save(XF.fig_pairs(an, L2, list(L2.stages)[-1], 1, XF.NORMS[0]), f"{tag}__7_katman2_ciftler.png"))
-        XF._RESULTS.clear()
 
     rows = tr.get("models", [])
     md = ["# XAI · Katman Filtreleri (Filter Visualization) — model raporu", "",

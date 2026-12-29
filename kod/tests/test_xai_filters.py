@@ -32,7 +32,10 @@ import numpy as np
 import cv2
 import torch
 import torch.nn as nn
-import xai_filters as XF
+from appcore.xai import filters as XF
+
+LOADER = XF.ModelLoader()
+run_analysis = XF.FilterAnalyzer(LOADER).run
 
 QUICK = "--quick" in sys.argv
 OUT = ROOT / "reports" / "xai_filters"
@@ -61,7 +64,7 @@ def test_image():
 
 
 def manual_lm(module, in_ch=3):
-    spec = XF.ModelSpec("TEST/synth", "sentetik", "-", "state_dict", "TEST")
+    spec = XF.FilterModel("TEST/synth", "sentetik", "-", "state_dict", "TEST")
     ck = {n: (m.weight.detach().float().clone(), None if m.bias is None else m.bias.detach().float().clone())
           for n, m in module.named_modules() if isinstance(m, nn.Conv2d)}
     return XF.LoadedModel(spec, module.eval(), "sentetik", "test", in_ch, "imagenet", ck, XF.state_sha(module), 0, "", ["R", "G", "B"][:in_ch])
@@ -111,7 +114,7 @@ def t2_noconv():
     tmp = Path(tempfile.mkdtemp()) / "mlp.pt"
     torch.save(nn.Sequential(nn.Linear(4, 4)).state_dict(), tmp)
     try:
-        XF.load_model(XF.ModelSpec("TEST/mlp", "mlp", str(tmp), "state_dict", "TEST"))
+        LOADER.load(XF.FilterModel("TEST/mlp", "mlp", str(tmp), "state_dict", "TEST"))
         check("T2 conv'suz checkpoint → NoConvError", False)
     except XF.NoConvError as e:
         check("T2 conv'suz checkpoint → NoConvError", True, e)
@@ -128,8 +131,8 @@ def t3_models(img, mask, iname):
         try:
             fsha0 = file_sha(sp.path)
             t0 = time.time()
-            an = XF.run_analysis(sp, img, mask, XF.MODE_CROP, size, "CPU", 6)
-            lm = XF.load_model(sp)
+            an = run_analysis(sp, img, mask, XF.MODE_CROP, size, "CPU", 6)
+            lm = LOADER.load(sp)
             L0 = an.layers[0]
             ok_w = all(L.verify["weight_is_checkpoint"] for L in an.layers)
             worst = max(L.verify["rel"] for L in an.layers)
@@ -163,7 +166,7 @@ def t3_models(img, mask, iname):
             row.update(ok=False, error=f"{type(e).__name__}: {e}")
             check(f"T3 {sp.key}", False, row["error"]); traceback.print_exc()
         RES["models"].append(row)
-        XF._MODEL_CACHE.clear(); XF._RESULTS.clear()
+        LOADER.clear()
 
 
 # ---------------------------------------------------------------- T4
@@ -177,8 +180,8 @@ def t4_yolo_stem(img, mask):
     run = Path(best).parent.parent.name
     out = Path(tempfile.mkdtemp()) / f"{run}_stem.pt"
     XF.export_yolo_stem(best, out)
-    full = XF.run_analysis(XF.ModelSpec("YOLO/x", "full", best, "yolo", "P3"), img, mask, XF.MODE_CROP, 256, "CPU", 6)
-    stem = XF.run_analysis(XF.ModelSpec("YOLOSTEM/x", "stem", str(out), "yolo_stem", "P3"), img, mask, XF.MODE_CROP, 256, "CPU", 6)
+    full = run_analysis(XF.FilterModel("YOLO/x", "full", best, "yolo", "P3"), img, mask, XF.MODE_CROP, 256, "CPU", 6)
+    stem = run_analysis(XF.FilterModel("YOLOSTEM/x", "stem", str(out), "yolo_stem", "P3"), img, mask, XF.MODE_CROP, 256, "CPU", 6)
     d = 0.0
     for a, b in zip(full.layers[:len(stem.layers)], stem.layers):
         for k in b.stages:
@@ -197,8 +200,8 @@ def t5_gpu(img, mask):
     if free < 1.0:
         check(f"T5 GPU dolu ({free:.1f} GiB boş; atlandı)", True); return
     sp = [s for s in XF.discover_models(ROOT / "models") if s.key == "PHASE2/unet_bbox_s42"][0]
-    a = XF.run_analysis(sp, img, mask, XF.MODE_CROP, 256, "CPU", 6)
-    b = XF.run_analysis(sp, img, mask, XF.MODE_CROP, 256, "GPU (cuda)", 6)
+    a = run_analysis(sp, img, mask, XF.MODE_CROP, 256, "CPU", 6)
+    b = run_analysis(sp, img, mask, XF.MODE_CROP, 256, "GPU (cuda)", 6)
     rel = max(float(np.abs(x.stages[k] - y.stages[k]).max() / (np.abs(x.stages[k]).max() + 1e-9)) for x, y in zip(a.layers, b.layers) for k in x.stages)
     check("T5 cuda haritaları ≈ CPU (TF32 toleransı)", rel < 5e-3 and b.device == "cuda" and all(XF.verify_ok(L, 5e-3) for L in b.layers),
           f"göreli {rel:.1e} · tepe {b.peak_gpu_mb:.0f} MiB · {b.sec:.2f} s")
@@ -212,7 +215,7 @@ def t6_render(img, mask):
     keys = [k for k in ("PHASE2/unet_bbox_s42", "PHASE1/unet_rgbfreq_best", "PHASE1/resnet18_ft_best", "PHASE2/dlv3p_bbox_s42") if k in specs]
     keys += [k for k in specs if k.startswith("YOLO")][:1]
     for k in keys:
-        an = XF.run_analysis(specs[k], img, mask, XF.MODE_SCALED, 384, "CPU", 6)
+        an = run_analysis(specs[k], img, mask, XF.MODE_SCALED, 384, "CPU", 6)
         n = 0
         for L in an.layers[:2]:
             for st in L.stages:
@@ -228,7 +231,6 @@ def t6_render(img, mask):
         z = np.load(files[0])
         ok &= np.array_equal(z["weight"], an.layers[0].weight)
         check(f"T6 {k}: görseller + ham dışa aktarım", ok and n >= 16, f"{n} görsel/normalizasyon · {len(files)} dosya")
-        XF._RESULTS.clear()
 
 
 # ---------------------------------------------------------------- T7
@@ -241,14 +243,14 @@ def t7_full(img, mask):
     sizes = [(H, W), (1100, 1500), (700, 2300)] if not QUICK else [(1100, 1500)]
     RES["full"] = []
     for k in keys:
-        lm = XF.load_model(specs[k])
+        lm = LOADER.load(specs[k])
         for (h, w) in sizes:
             im = img if (h, w) == (H, W) else cv2.resize(img, (w, h), interpolation=cv2.INTER_AREA)
             mk = None if mask is None else cv2.resize(mask, (w, h), interpolation=cv2.INTER_NEAREST)
             t0 = time.time()
-            layers, ieq, sec, peak, fct, nt, _, _ = XF.analyze_full(lm, im, None, "cpu", 6, np.float32, 10 ** 6)
+            layers, ieq, sec, peak, fct, nt, _ = XF.analyze_full(lm, im, "cpu", 6, np.float32, 10 ** 6)
             t_tiled = time.time() - t0
-            x, _ = XF.preprocess(im, lm.preprocess, None)
+            x, _ = XF.preprocess(im, lm.preprocess)
             t0 = time.time()
             ref, _, _, _ = XF.analyze(lm, x, (h, w), "cpu", 6, 4.0, np.float32)
             t_single = time.time() - t0
@@ -269,19 +271,19 @@ def t7_full(img, mask):
                   f"göreli max|Δ| {worst:.1e} · doğrulama {ver:.1e} · {t_tiled:.1f}/{t_single:.1f} s")
         # saklama ölçeği: küçük bütçe → f>1, değer = tek geçişin blok ortalaması
         im = cv2.resize(img, (1500, 1100), interpolation=cv2.INTER_AREA)
-        layers, _, _, _, fct, nt, _, _ = XF.analyze_full(lm, im, None, "cpu", 6, np.float32, 8)
-        x, _ = XF.preprocess(im, lm.preprocess, None)
+        layers, _, _, _, fct, nt, _ = XF.analyze_full(lm, im, "cpu", 6, np.float32, 8)
+        x, _ = XF.preprocess(im, lm.preprocess)
         ref, _, _, _ = XF.analyze(lm, x, (1100, 1500), "cpu", 6, 4.0, np.float32)
-        d = max(float(np.abs(L.stages[st] - XF._block_mean(Lr.stages[st], fct)).max() / (np.abs(Lr.stages[st]).max() + 1e-12))
+        d = max(float(np.abs(L.stages[st] - XF.block_mean(Lr.stages[st], fct)).max() / (np.abs(Lr.stages[st]).max() + 1e-12))
                 for L, Lr in zip(layers, ref) for st in Lr.stages)
         check(f"T7 {k}: saklama ölçeği f={fct} → f×f alan ortalaması", fct > 1 and d < 1e-4, f"göreli max|Δ| {d:.1e}")
     # uçtan uca: run_analysis(MODE_FULL) + orijinal koordinat görüntüleyici + dışa aktarım
     k = keys[0]
-    an = XF.run_analysis(specs[k], img, mask, XF.MODE_FULL, 512, "CPU", 6)
+    an = run_analysis(specs[k], img, mask, XF.MODE_FULL, 512, "CPU", 6)
     L = an.layers[0]
     st = list(L.stages)[-1]
     img_d, col, ov, desc = XF.act_on_original(an, L, 3, st, XF.NORMS[1])
-    ok = an.full and an.region.shape == img.shape and an.orig_hw == (H, W) and img_d.shape == ov.shape == col.shape[:2] + (3,)
+    ok = an.full and an.region.shape == img.shape and img_d.shape == ov.shape == col.shape[:2] + (3,)
     ok &= abs(img_d.shape[1] / img_d.shape[0] - W / H) < 0.01
     files = XF.export_full_hr(an, L, 3, st, XF.NORMS[1])
     ok &= all(Path(f).exists() and Path(f).stat().st_size > 0 for f in files) and any(str(f).endswith(".pdf") for f in files)
@@ -295,15 +297,13 @@ def t7_full(img, mask):
         if free >= 1.5:
             big = cv2.resize(img, (2300, 1700), interpolation=cv2.INTER_AREA)
             for kk in keys:
-                a = XF.run_analysis(specs[kk], big, None, XF.MODE_FULL, 512, "GPU (cuda)", 6)
+                a = run_analysis(specs[kk], big, None, XF.MODE_FULL, 512, "GPU (cuda)", 6)
                 RES["full"].append(dict(model=kk, size="2300x1700", device=a.device, tiles=a.n_tiles, sec=round(a.sec, 2),
                                         peak_gpu_mb=round(a.peak_gpu_mb, 1), stored_mb=round(a.stored_mb, 1), store_factor=a.store_factor))
                 check(f"T7 GPU {kk} 2300×1700", a.device == "cuda" and all(XF.verify_ok(L, 5e-3) for L in a.layers),
                       f"{a.n_tiles} döşeme · {a.sec:.2f} s · tepe {a.peak_gpu_mb:.0f} MB · saklanan {a.stored_mb:.0f} MB · f={a.store_factor}")
-                XF._RESULTS.clear()
         else:
             check(f"T7 GPU dolu ({free:.1f} GiB boş; atlandı)", True)
-    XF._RESULTS.clear()
 
 
 if __name__ == "__main__":

@@ -9,48 +9,52 @@ from _paths import ROOT as _ROOT, KOD as _KOD, out_dir as _out_dir  # proje kök
 sys.path.insert(0, os.environ.get("AI515_APP_DIR") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "app"))  # Space paketi: AI515_APP_DIR=hf_space
 import numpy as np, cv2
 t0 = time.time()
-import app as A
-print(f"import {time.time()-t0:.1f}s · modeller {len(A._REG)} · yükleme hatası {A._LOAD_ERR} · cihaz {A.DEVICE}")
+from lab_api import load
+from appcore.domain.imaging import q_u8
+from appcore.domain.metrics import image_score
+A = load()
+C = A.container
+print(f"import {time.time()-t0:.1f}s · modeller {len(C.store.loaded)} · yükleme hatası {C.store.errors} · cihaz {C.device}")
 ERR = []
 def check(c, m):
     print(("  ✓ " if c else "  ✗ ") + m)
     if not c: ERR.append(m)
 
-names = A.list_unet_ckpts()
+names = C.catalog.localizers()
 for n in names: print("   ", n, "→", A.friendly(n))
 P3 = ["PHASE2/dlv3p_bbox_s42", "PHASE2/dlv3p_pixel_eps8_morph_s42", "PHASE2/unetjoint_pixel_eps8_morph_s42",
       "PHASE2/unet_bbox_mr_s42", "YOLO/aiforge-tiles-yolo11s-img1024-conserv-s42", "YOLO/aiforge-full-yolo11s-img1280-conserv-s42",
       "YOLO/aiforge-tiles-yolo11n-img1024-conserv-s42", "YOLO/aiforge-tiles-yolo11m-img1024-conserv-s42",
       "YOLO/aiforge-tiles_geminionly-yolo11s-img1024-conserv-s42"]
-for n in P3: check(n in names and n in A._REG, f"listede ve yüklü: {n}")
+for n in P3: check(n in names and n in C.store.loaded, f"listede ve yüklü: {n}")
 check(not any(n.endswith(("_e20", "_stem", "-s43", "-s44")) for n in names), "gizli modeller listede yok")
-check(all(not n.startswith("YOLO/") for n in A.list_seg_ckpts()), "XAI listesi YOLO içermiyor")
+check(all(not n.startswith("YOLO/") for n in C.shap.window_models(names)), "pencere hedefli XAI listesi YOLO içermiyor")
 
 idx = A.dataset_index()
 ids = ["000000012", "000000019", "000000021"]
 keys = [k for k in idx.index if k.startswith("training:") and k.split(":")[1] in ids and A.sample_exists(k)]
 check(len(keys) == 3, f"örnekler bulundu: {keys}")
 from pathlib import Path
-PRED = Path(os.environ.get("AI515_PRED_ROOT") or (A.ROOT / "phase2" / "experiments" / "preds"))
+PRED = Path(os.environ.get("AI515_PRED_ROOT") or (C.settings.root / "phase2" / "experiments" / "preds"))
 rows = []
 for k in keys:
     forged, mask, auth, meta = A.load_dataset_sample(k)
     nid = k.split(":")[1]
     for n in P3:
-        prob, info = A._predict_unet(n, forged)
+        pred = C.store.predict_map(n, forged); prob = pred.probability
         stem = n.split("/", 1)[1]
         ref = cv2.imread(str(PRED / stem / "val" / f"{nid}.png"), cv2.IMREAD_GRAYSCALE)
-        s_app = A.image_score(prob)
+        s_app = image_score(prob)
         if ref is not None:
-            d = np.abs(A.q_u8(prob).astype(int) - ref.astype(int))
+            d = np.abs(q_u8(prob).astype(int) - ref.astype(int))
             s_ref = float(np.sort(ref.ravel())[-max(1, int(0.01 * ref.size)):].mean() / 255)
-            rows.append((k, stem, round(s_app, 4), round(s_ref, 4), int(d.max()), round(float((d > 2).mean()), 5), round(info["sec"], 2)))
+            rows.append((k, stem, round(s_app, 4), round(s_ref, 4), int(d.max()), round(float((d > 2).mean()), 5), round(pred.seconds, 2)))
             # YOLO: aynı kutular → aynı harita (fp16/NMS sınır durumları için küçük tolerans); segmenter: bf16 vs kayıt hassasiyeti
             check(abs(s_app - s_ref) < 0.05 and (d > 2).mean() < 0.01, f"{k} {stem}: skor {s_app:.3f} vs kayıt {s_ref:.3f}, |Δ|>2 oranı {(d>2).mean():.4f}")
         else:
             print("    (kayıtlı val haritası yok)", stem, nid)
         if n.startswith("YOLO/"):
-            check(info["n_boxes"] >= 1 and len(info["boxes"]) >= 1, f"{stem}: kutu sayısı {info['n_boxes']}, ilk {info['boxes'][:2]}")
+            check(pred.n_boxes >= 1 and len(pred.boxes) >= 1, f"{stem}: kutu sayısı {pred.n_boxes}, ilk {pred.boxes[:2]}")
 
 forged, mask, auth, meta = A.load_dataset_sample(keys[0])
 for it in A.INPUT_TYPES:

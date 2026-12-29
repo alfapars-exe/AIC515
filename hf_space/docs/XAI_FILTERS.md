@@ -1,7 +1,7 @@
 # XAI · Katman Filtreleri (Filter Visualization)
 
 Uygulamanın **8 · Açıklanabilirlik (XAI)** sekmesindeki **Katman Filtreleri** alt sekmesi. Aynı sekmedeki
-**SHAP Açıklamaları** alt sekmesinden (`app/xai/`) **bağımsız** ikinci açıklanabilirlik
+**SHAP Açıklamaları** alt sekmesinden (`appcore/xai/shap/`) **bağımsız** ikinci açıklanabilirlik
 özelliği: eğitilmiş modellerin **ilk konvolüsyon katmanlarındaki gerçek filtre ağırlıklarını** (kernel) ve bu filtrelerin
 görüntüye uygulanmasıyla oluşan **aktivasyon (öznitelik) haritalarını** gösterir.
 
@@ -9,7 +9,7 @@ görüntüye uygulanmasıyla oluşan **aktivasyon (öznitelik) haritalarını** 
 |---|---|---|
 | Soru | Hangi görüntü bölgeleri modelin **kararını** ne yöne itti? | Model ilk katmanlarda görüntüden **hangi düşük seviyeli özellikleri** (kenar, çizgi, doku, renk) çıkarıyor? |
 | Girdi | tahmin + referans (authentic / blur / inpaint) | yalnız görüntü + kayıtlı ağırlıklar |
-| Kod | `app/xai/` | `app/xai_filters.py` |
+| Kod | `appcore/xai/shap/` | `appcore/xai/filters/` |
 
 ## İlkeler
 

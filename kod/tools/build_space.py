@@ -31,7 +31,7 @@ def _walk(src: Path, dst: Path):
 
 
 def plan():
-    pairs = list(_walk(APP, SPACE))                                              # app.py, xai_filters.py, xai/, appcore/, meta/
+    pairs = list(_walk(APP, SPACE))                                              # app.py, app_product.py, appcore/, meta/
     pairs += [(KOD / "baselines" / "features_classical.py", SPACE / "baselines" / "features_classical.py")]
     pairs += list(_walk(SRC, SPACE)) if SRC.is_dir() else []
     pairs += [(ROOT / "baselines" / "results" / "results_tables.md", SPACE / "baselines" / "results" / "results_tables.md")]

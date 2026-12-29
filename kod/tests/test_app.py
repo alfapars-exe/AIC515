@@ -8,9 +8,13 @@ OUT_DIR = str(_out_dir(__file__))  # <proje>/tests
 N_MAX = int(os.environ.get("AI515_TEST_N", "0"))  # 0 = yerelde mevcut tüm örnekler (tam veri setinde saatler sürer)
 import numpy as np, pandas as pd
 import gradio as gr
+from appcore.domain.imaging import to_gray
+from appcore.ui.errors import shows_errors
 t0 = time.time()
-import app as A
-print(f"import {time.time() - t0:.1f}s · modeller {len(A._REG)} · hata {A._LOAD_ERR} · cihaz {A.DEVICE} · ZeroGPU {A.ZERO_GPU}")
+from lab_api import load
+A = load()
+STORE, COMPUTE = A.container.store, A.container.engine.compute
+print(f"import {time.time() - t0:.1f}s · modeller {len(STORE.loaded)} · hata {STORE.errors} · cihaz {COMPUTE.device} · ZeroGPU {COMPUTE.zero_gpu}")
 RES = dict(errors=[], checks=0)
 
 
@@ -24,7 +28,7 @@ def run_sim(key, inp=A.INPUT_TYPES[0], deg=A.DEGRADATIONS[0], pipe=False, steps=
     unets = A._DEF_UNETS if unets is None else unets
     res = A._DEF_RESNET if res is None else res
     last, n = None, 0
-    for out in A.simulate(key, inp, deg, pipe, steps or [], unets, res, 112):
+    for out in shows_errors(A.simulate)(key, inp, deg, pipe, steps or [], unets, res, 112):
         last = out; n += 1
     return last, n
 
@@ -139,7 +143,7 @@ fails = []
 for cat, ops in A.OPS.items():
     for name, spec in ops.items():
         p = [x[5] for x in spec["params"]] + [0] * (3 - len(spec["params"]))
-        for src in (img, A.to_gray(img)):
+        for src in (img, to_gray(img)):
             try:
                 out, _ = A.run_op(src, cat, name, *p, spec["modes"][0] if spec["modes"] else None, auth)
                 assert out.dtype == np.uint8
